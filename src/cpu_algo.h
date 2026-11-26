@@ -1,163 +1,28 @@
 #ifndef CPU_ALGO_H
 #define CPU_ALGO_H
 
-#include <iostream>
-#include <vector>
-#include <string>
-#include <fstream>
-#include <sstream>
-#include <algorithm>
-#include <chrono>
-#include <numeric>
-#include <cstdio>
-#include <cstdlib>
+#include "graph.h"
 
-using namespace std;
-
-// timer helper
-struct my_timer {
-    chrono::high_resolution_clock::time_point t0;
-
-    void start() {
-        t0 = chrono::high_resolution_clock::now();
-    }
-
-    double stop_ms() const {
-        auto t1 = chrono::high_resolution_clock::now();
-        return chrono::duration<double, milli>(t1 - t0).count();
-    }
-};
-
-// edge update: I = insert, D = delete
-struct edge_op {
-    int u;
-    int v;
-    bool ins;
-};
-
-struct edge_pair {
-    int u;
-    int v;
-
-    bool operator<(const edge_pair& other) const {
-        if (u != other.u) return u < other.u;
-        return v < other.v;
-    }
-
-    bool operator==(const edge_pair& other) const {
-        return u == other.u && v == other.v;
-    }
-};
-
-// undirected graph in csr format
-struct csr_graph {
-    int n = 0;
-    int m = 0;
-    vector<int> row;
-    vector<int> col;
-    vector<int> deg;
-
-    void from_adj(const vector<vector<int>>& adj) {
-        n = (int)adj.size();
-        row.assign(n + 1, 0);
-        deg.assign(n, 0);
-        for (int u = 0; u < n; ++u) {
-            deg[u] = (int)adj[u].size();
-            row[u + 1] = row[u] + deg[u];
-        }
-        m = row[n];
-        col.resize(m);
-        for (int u = 0; u < n; ++u) {
-            for (int k = 0; k < deg[u]; ++k) {
-                col[row[u] + k] = adj[u][k];
-            }
-        }
-    }
-
-    size_t bytes() const {
-        return row.size() * sizeof(int) + col.size() * sizeof(int);
-    }
-};
-
-// dynamic graph with sorted adjacency list
-struct dyn_graph {
-    int n = 0;
-    long long num_edges = 0;
-    vector<vector<int>> adj;
-
-    dyn_graph() = default;
-    explicit dyn_graph(int num_v) : n(num_v), num_edges(0), adj(num_v) {}
-
-    bool valid_edge(int u, int v) const {
-        if (u < 0 || u >= n || v < 0 || v >= n) return false;
-        if (u == v) return false;
-        return true;
-    }
-
-    bool has_edge(int u, int v) const {
-        if (!valid_edge(u, v)) return false;
-        if (adj[u].size() > adj[v].size()) {
-            return binary_search(adj[v].begin(), adj[v].end(), u);
-        }
-        return binary_search(adj[u].begin(), adj[u].end(), v);
-    }
-
-    bool add_edge(int u, int v) {
-        if (!valid_edge(u, v)) return false;
-        if (has_edge(u, v)) return false;
-
-        auto it_u = lower_bound(adj[u].begin(), adj[u].end(), v);
-        adj[u].insert(it_u, v);
-
-        auto it_v = lower_bound(adj[v].begin(), adj[v].end(), u);
-        adj[v].insert(it_v, u);
-
-        num_edges++;
-        return true;
-    }
-
-    bool del_edge(int u, int v) {
-        if (!valid_edge(u, v)) return false;
-        auto it_u = lower_bound(adj[u].begin(), adj[u].end(), v);
-        if (it_u == adj[u].end() || *it_u != v) return false;
-        adj[u].erase(it_u);
-
-        auto it_v = lower_bound(adj[v].begin(), adj[v].end(), u);
-        if (it_v != adj[v].end() && *it_v == u) {
-            adj[v].erase(it_v);
-        }
-
-        num_edges--;
-        return true;
-    }
-
-    csr_graph to_csr() const {
-        csr_graph csr;
-        csr.from_adj(adj);
-        return csr;
-    }
-};
-
-// degree check to avoid double counting
 inline bool deg_less(int a, int deg_a, int b, int deg_b) {
     return (deg_a < deg_b) || (deg_a == deg_b && a < b);
 }
 
-// count common neighbors between two sorted lists
-inline long long intersect_cnt(const vector<int>& a, const vector<int>& b) {
+// Count common elements in two sorted vectors
+inline long long intersect_cnt(const std::vector<int>& a, const std::vector<int>& b) {
     if (a.empty() || b.empty()) return 0;
 
+    // If sizes are very skewed, binary-search the smaller into the larger
     if (a.size() * 8 < b.size()) {
         long long cnt = 0;
         for (size_t i = 0; i < a.size(); ++i) {
-            if (binary_search(b.begin(), b.end(), a[i])) cnt++;
+            if (std::binary_search(b.begin(), b.end(), a[i])) cnt++;
         }
         return cnt;
     }
     if (b.size() * 8 < a.size()) {
         long long cnt = 0;
         for (size_t i = 0; i < b.size(); ++i) {
-            if (binary_search(a.begin(), a.end(), b[i])) cnt++;
+            if (std::binary_search(a.begin(), a.end(), b[i])) cnt++;
         }
         return cnt;
     }
@@ -178,7 +43,7 @@ inline long long intersect_cnt(const vector<int>& a, const vector<int>& b) {
     return cnt;
 }
 
-// static triangle counting on cpu
+// Exact static triangle count using degree orientation (each triangle counted once)
 inline long long cpu_static_tc(const dyn_graph& g) {
     long long total = 0;
     for (int u = 0; u < g.n; ++u) {
@@ -192,7 +57,7 @@ inline long long cpu_static_tc(const dyn_graph& g) {
                 int w = g.adj[u][j];
                 int deg_w = (int)g.adj[w].size();
                 if (!deg_less(v, deg_v, w, deg_w)) continue;
-                if (binary_search(g.adj[v].begin(), g.adj[v].end(), w)) {
+                if (std::binary_search(g.adj[v].begin(), g.adj[v].end(), w)) {
                     total++;
                 }
             }
@@ -201,15 +66,16 @@ inline long long cpu_static_tc(const dyn_graph& g) {
     return total;
 }
 
-// dynamic triangle counting updates
+// Apply a batch of edge updates and update tri_cnt incrementally on CPU.
+// Skips self-loops, out-of-range vertices, duplicate insertions, and missing deletions.
 inline void cpu_dynamic_tc(dyn_graph& g,
-                           const vector<edge_op>& batch,
+                           const std::vector<edge_op>& batch,
                            long long& tri_cnt) {
     for (size_t i = 0; i < batch.size(); ++i) {
         const edge_op& e = batch[i];
         if (!g.valid_edge(e.u, e.v)) continue;
-        int u = min(e.u, e.v);
-        int v = max(e.u, e.v);
+        int u = std::min(e.u, e.v);
+        int v = std::max(e.u, e.v);
 
         if (e.ins) {
             if (g.has_edge(u, v)) continue;
@@ -225,158 +91,127 @@ inline void cpu_dynamic_tc(dyn_graph& g,
     }
 }
 
-// union find with path compression
 struct union_find {
-    vector<int> parent;
-    vector<int> rnk;
+    std::vector<int> parent;
+    std::vector<int> rnk;
     int num_cc = 0;
 
     void init(int n) {
         parent.resize(n);
         rnk.assign(n, 0);
-        num_cc = n;
         for (int i = 0; i < n; ++i) parent[i] = i;
+        num_cc = n;
     }
 
     int find(int x) {
         int root = x;
-        while (root != parent[root]) root = parent[root];
-        int curr = x;
-        while (curr != root) {
-            int nxt = parent[curr];
-            parent[curr] = root;
-            curr = nxt;
+        while (parent[root] != root) {
+            root = parent[root];
+        }
+        while (parent[x] != root) {
+            int nxt = parent[x];
+            parent[x] = root;
+            x = nxt;
         }
         return root;
     }
 
     bool unite(int a, int b) {
-        int ra = find(a);
-        int rb = find(b);
-        if (ra == rb) return false;
-
-        if (rnk[ra] < rnk[rb]) {
-            parent[ra] = rb;
-        } else if (rnk[ra] > rnk[rb]) {
-            parent[rb] = ra;
-        } else {
-            parent[rb] = ra;
-            rnk[ra]++;
-        }
+        a = find(a);
+        b = find(b);
+        if (a == b) return false;
+        if (rnk[a] < rnk[b]) std::swap(a, b);
+        parent[b] = a;
+        if (rnk[a] == rnk[b]) rnk[a]++;
         num_cc--;
         return true;
     }
 };
 
-// static connected components on cpu
-inline int cpu_static_cc(const dyn_graph& g, vector<int>& comp) {
-    union_find uf;
+inline int cpu_static_cc(const dyn_graph& g,
+                         union_find& uf,
+                         std::vector<int>& comp) {
     uf.init(g.n);
     for (int u = 0; u < g.n; ++u) {
         for (size_t i = 0; i < g.adj[u].size(); ++i) {
             int v = g.adj[u][i];
-            if (u < v) uf.unite(u, v);
+            if (v > u) {
+                uf.unite(u, v);
+            }
         }
     }
     comp.resize(g.n);
-    for (int i = 0; i < g.n; ++i) comp[i] = uf.find(i);
+    for (int u = 0; u < g.n; ++u) {
+        comp[u] = uf.find(u);
+    }
     return uf.num_cc;
 }
 
-// dynamic connected components updates
 inline int cpu_dynamic_cc(dyn_graph& g,
-                          const vector<edge_op>& batch,
-                          vector<int>& comp) {
-    bool has_del = false;
-    for (size_t i = 0; i < batch.size(); ++i) {
-        if (!batch[i].ins && g.has_edge(batch[i].u, batch[i].v)) {
-            has_del = true;
-            break;
-        }
-    }
-
-    if (has_del) {
-        for (size_t i = 0; i < batch.size(); ++i) {
-            if (batch[i].ins) g.add_edge(batch[i].u, batch[i].v);
-            else g.del_edge(batch[i].u, batch[i].v);
-        }
-        return cpu_static_cc(g, comp);
-    }
-
-    union_find uf;
-    uf.init(g.n);
-    for (int i = 0; i < g.n; ++i) uf.parent[i] = comp[i];
-
+                          const std::vector<edge_op>& batch,
+                          union_find& uf,
+                          std::vector<int>& comp) {
+    bool need_recompute = false;
     for (size_t i = 0; i < batch.size(); ++i) {
         const edge_op& e = batch[i];
-        if (e.ins && g.valid_edge(e.u, e.v)) {
+        if (!g.valid_edge(e.u, e.v)) continue;
+        if (e.ins) {
             if (g.add_edge(e.u, e.v)) {
                 uf.unite(e.u, e.v);
+            }
+        } else {
+            if (g.del_edge(e.u, e.v)) {
+                need_recompute = true;
             }
         }
     }
 
-    for (int i = 0; i < g.n; ++i) comp[i] = uf.find(i);
+    if (need_recompute) {
+        return cpu_static_cc(g, uf, comp);
+    }
 
-    vector<int> roots;
-    roots.reserve(g.n);
-    for (int i = 0; i < g.n; ++i) roots.push_back(comp[i]);
-    sort(roots.begin(), roots.end());
-    roots.erase(unique(roots.begin(), roots.end()), roots.end());
-    return (int)roots.size();
+    comp.resize(g.n);
+    for (int u = 0; u < g.n; ++u) {
+        comp[u] = uf.find(u);
+    }
+    return uf.num_cc;
 }
 
-// read graph from text file
-inline dyn_graph load_graph(const string& path, int* skipped = nullptr) {
-    ifstream fin(path);
-    if (!fin) {
-        fprintf(stderr, "cannot open graph file %s\n", path.c_str());
-        exit(1);
-    }
-
-    int n = 0;
-    long long m = 0;
-    if (!(fin >> n >> m) || n < 0 || m < 0) {
-        fprintf(stderr, "invalid format in %s\n", path.c_str());
-        exit(1);
-    }
-
-    dyn_graph g(n);
-    int bad_cnt = 0;
-    for (long long i = 0; i < m; ++i) {
-        int u = 0, v = 0;
-        if (!(fin >> u >> v)) break;
-        if (!g.add_edge(u, v)) {
-            bad_cnt++;
-        }
-    }
-    if (skipped) *skipped = bad_cnt;
-    return g;
+inline int count_components(const std::vector<int>& comp) {
+    if (comp.empty()) return 0;
+    std::unordered_set<int> s(comp.begin(), comp.end());
+    return (int)s.size();
 }
 
-// read dynamic updates from text file
-inline vector<edge_op> load_updates(const string& path) {
-    ifstream fin(path);
-    if (!fin) {
-        fprintf(stderr, "cannot open updates file %s\n", path.c_str());
-        exit(1);
-    }
-
-    vector<edge_op> ops;
-    string line;
-    while (getline(fin, line)) {
-        if (line.empty()) continue;
-        istringstream iss(line);
-        char op_ch = 0;
-        int u = 0, v = 0;
-        if (!(iss >> op_ch >> u >> v)) continue;
-        if (op_ch == 'I' || op_ch == 'i') {
-            ops.push_back({u, v, true});
-        } else if (op_ch == 'D' || op_ch == 'd') {
-            ops.push_back({u, v, false});
+// Canonical normalization of component labels:
+// Maps arbitrary root IDs (from Union-Find or Shiloach-Vishkin) to sequential
+// IDs 0, 1, 2, ... based on first appearance in vertex order 0..n-1.
+// This allows direct 1-to-1 array comparison between CPU and GPU partitions.
+inline std::vector<int> normalize_components(const std::vector<int>& comp) {
+    int n = (int)comp.size();
+    std::vector<int> norm(n, -1);
+    std::unordered_map<int, int> label_map;
+    int next_id = 0;
+    for (int i = 0; i < n; ++i) {
+        int root = comp[i];
+        auto it = label_map.find(root);
+        if (it == label_map.end()) {
+            label_map[root] = next_id;
+            norm[i] = next_id;
+            next_id++;
+        } else {
+            norm[i] = it->second;
         }
     }
-    return ops;
+    return norm;
+}
+
+// Check that two label arrays represent the exact same vertex partition
+// by comparing their canonically normalized component assignments.
+inline bool components_match(const std::vector<int>& a, const std::vector<int>& b) {
+    if (a.size() != b.size()) return false;
+    return normalize_components(a) == normalize_components(b);
 }
 
 #endif
+

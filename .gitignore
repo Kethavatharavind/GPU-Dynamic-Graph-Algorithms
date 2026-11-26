@@ -1,4 +1,4 @@
-# Binaries and object files
+# Binaries
 *.o
 *.obj
 *.exe
@@ -7,11 +7,10 @@ group_project
 gen_graph
 cpu_test
 
-# Results and data
-data/
-results/
+# Results and logs
+results/*
+!results/benchmark.csv
 logs/
-*.csv
 *.nsys-rep
 
 # Editor and OS

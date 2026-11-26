@@ -1,21 +1,8 @@
-#ifndef TRIANGLE_CU
-#define TRIANGLE_CU
+#ifndef TRIANGLE_CUH
+#define TRIANGLE_CUH
 
 #include "cpu_algo.h"
-#include <cuda_runtime.h>
-
-#ifndef CUDA_CHECK
-#define CUDA_CHECK(call) \
-    do { \
-        cudaError_t err = (call); \
-        if (err != cudaSuccess) { \
-            fprintf(stderr, "CUDA error at %s:%d -> %s\n", __FILE__, __LINE__, cudaGetErrorString(err)); \
-            exit(EXIT_FAILURE); \
-        } \
-    } while (0)
-#endif
-#define cuda_check CUDA_CHECK
-
+#include "cuda_util.cuh"
 
 __device__ inline int dev_bsearch(const int* col, int lo, int hi, int key) {
     while (lo < hi) {
@@ -53,7 +40,7 @@ __device__ inline bool dev_deg_less(int a, int deg_a, int b, int deg_b) {
     return (deg_a < deg_b) || (deg_a == deg_b && a < b);
 }
 
-// static triangle counting kernel
+// 1 warp per oriented edge (u <_d v); counts triangles {u, v, w} with u <_d v <_d w
 __global__ void tc_static_warp_kernel(const int* row,
                                       const int* col,
                                       const int* eu,
@@ -88,7 +75,8 @@ __global__ void tc_static_warp_kernel(const int* row,
     }
 }
 
-// batch update kernel for triangle counting
+// 1 warp per batch edge; uses sorted edge tie-breaking so each triangle in the
+// batch is counted once even when 2 or 3 edges of the triangle update together
 __global__ void tc_batch_delta_kernel(const int* row,
                                       const int* col,
                                       const int* upd_u,
